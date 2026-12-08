@@ -835,3 +835,8 @@ def render_dashboard(raw_df):
             chart_negative_brands(df),
             "Chưa có dữ liệu thương hiệu."
         )
+# Đọc dữ liệu đã tích hợp kết quả phân tích
+df = pd.read_csv("data/customer_insights.csv")
+
+# Hiển thị dashboard
+render_dashboard(df)
