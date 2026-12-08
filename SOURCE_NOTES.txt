@@ -1,0 +1,10 @@
+DATA PROVENANCE
+- customer_insights.csv: customer_insights_FINAL(9).csv
+- marketing_directions.csv: marketing_decision_support_FINAL(5).csv
+- topic_sentiment.csv: topic_sentiment_summary_seed_2026_config_40.csv
+- bert_evaluation.xlsx: BERT_Detailed_Evaluation(1).xlsx
+- bertopic_top10_keywords.csv: BERTopic_Top10_Topics_Keywords_Vietnamese.csv
+- brand_topic_sentiment.csv: brand_topic_sentiment_count.csv
+- representative_reviews.csv: representative_reviews_by_topic(5).csv
+- consistency_check.txt: final_consistency_checks_seed_2026.txt
+- results_manifest.csv: results_manifest(3).csv
