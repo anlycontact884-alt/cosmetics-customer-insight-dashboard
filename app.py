@@ -302,3 +302,536 @@ if not reviews.empty:
             st.write(r.get("text",""))
 
 st.caption("Nguồn: các tệp kết quả nghiên cứu đã cung cấp. Phân bố cảm xúc ban đầu lấy từ biểu đồ dữ liệu gốc (N=40.324); kết quả chủ đề và Customer Insights lấy từ bộ BERTopic config 40, seed 2026. Tỷ lệ theo thương hiệu/chủ đề chỉ hiển thị khi đạt ngưỡng mẫu đã chọn.")
+
+import streamlit as st
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+
+# ==========================================
+# 1. CẤU HÌNH GIAO DIỆN
+# ==========================================
+
+COLORS = {
+    "Positive": "#63A47D",
+    "Negative": "#D9534F",
+    "Neutral": "#E8BD4F"
+}
+
+SENTIMENT_ORDER = ["Negative", "Neutral", "Positive"]
+
+st.set_page_config(
+    page_title="Customer Insights Dashboard",
+    page_icon="📊",
+    layout="wide"
+)
+
+# ==========================================
+# 2. HÀM TÌM TÊN CỘT TỰ ĐỘNG
+# ==========================================
+
+def find_column(df, candidates):
+    lookup = {str(c).lower().strip(): c for c in df.columns}
+
+    for candidate in candidates:
+        if candidate.lower() in lookup:
+            return lookup[candidate.lower()]
+
+    return None
+
+
+def normalize_sentiment(value):
+    if pd.isna(value):
+        return None
+
+    value = str(value).strip().lower()
+
+    mapping = {
+        "positive": "Positive",
+        "tích cực": "Positive",
+        "pos": "Positive",
+        "negative": "Negative",
+        "tiêu cực": "Negative",
+        "neg": "Negative",
+        "neutral": "Neutral",
+        "trung lập": "Neutral",
+        "neu": "Neutral"
+    }
+
+    return mapping.get(value)
+
+
+# ==========================================
+# 3. CHUẨN BỊ DỮ LIỆU
+# ==========================================
+
+def prepare_data(df):
+
+    df = df.copy()
+
+    sentiment_col = find_column(
+        df,
+        ["sentiment", "label", "predicted_sentiment",
+         "sentiment_label", "emotion"]
+    )
+
+    topic_col = find_column(
+        df,
+        ["topic_name", "topic_label", "topic",
+         "topic_id", "topic_representation"]
+    )
+
+    brand_col = find_column(
+        df,
+        ["brand", "product_brand", "brand_name"]
+    )
+
+    if sentiment_col is None:
+        st.error("Không tìm thấy cột cảm xúc trong dữ liệu.")
+        return None
+
+    df["sentiment_clean"] = df[sentiment_col].apply(
+        normalize_sentiment
+    )
+
+    df = df.dropna(subset=["sentiment_clean"])
+
+    if topic_col is not None:
+        df["topic_clean"] = df[topic_col].astype(str)
+
+        # Loại bỏ Topic -1 (nếu đây là kết quả BERTopic)
+        df.loc[
+            df["topic_clean"].str.strip() == "-1",
+            "topic_clean"
+        ] = None
+
+    if brand_col is not None:
+        df["brand_clean"] = df[brand_col].astype(str)
+
+    return df
+
+
+# ==========================================
+# 4. BIỂU ĐỒ 1: CƠ CẤU CẢM XÚC
+# ==========================================
+
+def chart_sentiment(df):
+
+    counts = (
+        df["sentiment_clean"]
+        .value_counts()
+        .reindex(SENTIMENT_ORDER, fill_value=0)
+        .reset_index()
+    )
+
+    counts.columns = ["Sentiment", "Count"]
+
+    fig = px.pie(
+        counts,
+        names="Sentiment",
+        values="Count",
+        hole=0.55,
+        color="Sentiment",
+        color_discrete_map=COLORS
+    )
+
+    fig.update_traces(
+        textposition="inside",
+        texttemplate="%{percent:.1%}",
+        hovertemplate="%{label}: %{value:,}<extra></extra>"
+    )
+
+    fig.update_layout(
+        showlegend=True,
+        margin=dict(l=10, r=10, t=10, b=10),
+        height=330
+    )
+
+    return fig
+
+
+# ==========================================
+# 5. BIỂU ĐỒ 2: TOP 8 CHỦ ĐỀ NHIỀU ĐÁNH GIÁ
+# ==========================================
+
+def chart_top_topics(df, top_n=8):
+
+    if "topic_clean" not in df.columns:
+        return None
+
+    data = df.dropna(subset=["topic_clean"])
+
+    result = (
+        data.groupby("topic_clean")
+        .size()
+        .reset_index(name="Review_Count")
+        .sort_values("Review_Count", ascending=False)
+        .head(top_n)
+    )
+
+    if result.empty:
+        return None
+
+    fig = px.bar(
+        result.sort_values("Review_Count"),
+        x="Review_Count",
+        y="topic_clean",
+        orientation="h",
+        text="Review_Count",
+        color_discrete_sequence=["#24476B"]
+    )
+
+    fig.update_traces(
+        texttemplate="%{text:,}",
+        textposition="outside"
+    )
+
+    fig.update_layout(
+        xaxis_title="Số lượng đánh giá",
+        yaxis_title="Chủ đề",
+        height=350,
+        showlegend=False
+    )
+
+    return fig
+
+
+# ==========================================
+# 6. BIỂU ĐỒ 3: TOP CHỦ ĐỀ CÓ TỶ LỆ TIÊU CỰC CAO
+# ==========================================
+
+def chart_negative_topics(df, min_reviews=30, top_n=5):
+
+    if "topic_clean" not in df.columns:
+        return None
+
+    data = df.dropna(subset=["topic_clean"])
+
+    summary = (
+        data.groupby("topic_clean")
+        .agg(
+            Total=("sentiment_clean", "size"),
+            Negative=(
+                "sentiment_clean",
+                lambda x: (x == "Negative").sum()
+            )
+        )
+        .reset_index()
+    )
+
+    summary = summary[summary["Total"] >= min_reviews]
+
+    if summary.empty:
+        return None
+
+    summary["Negative_Rate"] = (
+        summary["Negative"] / summary["Total"] * 100
+    )
+
+    summary = summary.sort_values(
+        "Negative_Rate", ascending=False
+    ).head(top_n)
+
+    fig = px.bar(
+        summary.sort_values("Negative_Rate"),
+        x="Negative_Rate",
+        y="topic_clean",
+        orientation="h",
+        text="Negative_Rate",
+        color_discrete_sequence=["#D9534F"]
+    )
+
+    fig.update_traces(
+        texttemplate="%{text:.1f}%",
+        textposition="outside"
+    )
+
+    fig.update_layout(
+        xaxis_title="Tỷ lệ tiêu cực (%)",
+        yaxis_title="Chủ đề",
+        height=350
+    )
+
+    return fig
+
+
+# ==========================================
+# 7. BIỂU ĐỒ 4: TOP CHỦ ĐỀ CÓ TỶ LỆ TÍCH CỰC CAO
+# ==========================================
+
+def chart_positive_topics(df, min_reviews=30, top_n=5):
+
+    if "topic_clean" not in df.columns:
+        return None
+
+    data = df.dropna(subset=["topic_clean"])
+
+    summary = (
+        data.groupby("topic_clean")
+        .agg(
+            Total=("sentiment_clean", "size"),
+            Positive=(
+                "sentiment_clean",
+                lambda x: (x == "Positive").sum()
+            )
+        )
+        .reset_index()
+    )
+
+    summary = summary[summary["Total"] >= min_reviews]
+
+    if summary.empty:
+        return None
+
+    summary["Positive_Rate"] = (
+        summary["Positive"] / summary["Total"] * 100
+    )
+
+    summary = summary.sort_values(
+        "Positive_Rate", ascending=False
+    ).head(top_n)
+
+    fig = px.bar(
+        summary.sort_values("Positive_Rate"),
+        x="Positive_Rate",
+        y="topic_clean",
+        orientation="h",
+        text="Positive_Rate",
+        color_discrete_sequence=["#63A47D"]
+    )
+
+    fig.update_traces(
+        texttemplate="%{text:.1f}%",
+        textposition="outside"
+    )
+
+    fig.update_layout(
+        xaxis_title="Tỷ lệ tích cực (%)",
+        yaxis_title="Chủ đề",
+        height=350
+    )
+
+    return fig
+
+
+# ==========================================
+# 8. BIỂU ĐỒ 5: CẢM XÚC THEO TỪNG CHỦ ĐỀ
+# ==========================================
+
+def chart_topic_sentiment(df, top_n=8):
+
+    if "topic_clean" not in df.columns:
+        return None
+
+    data = df.dropna(subset=["topic_clean"])
+
+    top_topics = (
+        data["topic_clean"]
+        .value_counts()
+        .head(top_n)
+        .index
+    )
+
+    data = data[data["topic_clean"].isin(top_topics)]
+
+    table = pd.crosstab(
+        data["topic_clean"],
+        data["sentiment_clean"],
+        normalize="index"
+    ) * 100
+
+    table = table.reindex(
+        columns=SENTIMENT_ORDER,
+        fill_value=0
+    )
+
+    table = table.reset_index()
+
+    fig = go.Figure()
+
+    for sentiment in SENTIMENT_ORDER:
+
+        fig.add_trace(
+            go.Bar(
+                name=sentiment,
+                y=table["topic_clean"],
+                x=table[sentiment],
+                orientation="h",
+                marker_color=COLORS[sentiment],
+                hovertemplate=(
+                    "%{y}<br>"
+                    + sentiment
+                    + ": %{x:.1f}%<extra></extra>"
+                )
+            )
+        )
+
+    fig.update_layout(
+        barmode="stack",
+        xaxis=dict(
+            title="Tỷ lệ cảm xúc (%)",
+            range=[0, 100]
+        ),
+        yaxis_title="Chủ đề",
+        height=420,
+        legend_title="Cảm xúc"
+    )
+
+    return fig
+
+
+# ==========================================
+# 9. BIỂU ĐỒ 6: THƯƠNG HIỆU CÓ TỶ LỆ TIÊU CỰC CAO
+# ==========================================
+
+def chart_negative_brands(df, min_reviews=30, top_n=5):
+
+    if "brand_clean" not in df.columns:
+        return None
+
+    data = df.dropna(subset=["brand_clean"])
+
+    summary = (
+        data.groupby("brand_clean")
+        .agg(
+            Total=("sentiment_clean", "size"),
+            Negative=(
+                "sentiment_clean",
+                lambda x: (x == "Negative").sum()
+            )
+        )
+        .reset_index()
+    )
+
+    summary = summary[summary["Total"] >= min_reviews]
+
+    if summary.empty:
+        return None
+
+    summary["Negative_Rate"] = (
+        summary["Negative"] / summary["Total"] * 100
+    )
+
+    summary = summary.sort_values(
+        "Negative_Rate", ascending=False
+    ).head(top_n)
+
+    fig = px.bar(
+        summary.sort_values("Negative_Rate"),
+        x="Negative_Rate",
+        y="brand_clean",
+        orientation="h",
+        text="Negative_Rate",
+        color_discrete_sequence=["#D9534F"]
+    )
+
+    fig.update_traces(
+        texttemplate="%{text:.1f}%",
+        textposition="outside"
+    )
+
+    fig.update_layout(
+        xaxis_title="Tỷ lệ tiêu cực (%)",
+        yaxis_title="Thương hiệu",
+        height=350
+    )
+
+    return fig
+
+
+# ==========================================
+# 10. HIỂN THỊ DASHBOARD
+# ==========================================
+
+def show_chart(title, fig, empty_message):
+
+    st.markdown(f"**{title}**")
+
+    if fig is None:
+        st.info(empty_message)
+    else:
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+
+def render_dashboard(raw_df):
+
+    df = prepare_data(raw_df)
+
+    if df is None or df.empty:
+        st.warning("Không có dữ liệu hợp lệ để trực quan hóa.")
+        return
+
+    # KPI
+    total = len(df)
+
+    sentiment_counts = (
+        df["sentiment_clean"].value_counts(normalize=True) * 100
+    )
+
+    positive = sentiment_counts.get("Positive", 0)
+    negative = sentiment_counts.get("Negative", 0)
+    neutral = sentiment_counts.get("Neutral", 0)
+
+    st.markdown("## BẢNG ĐIỀU HÀNH THẤU HIỂU KHÁCH HÀNG")
+
+    k1, k2, k3, k4 = st.columns(4)
+
+    k1.metric("Tổng đánh giá", f"{total:,}")
+    k2.metric("Tích cực", f"{positive:.1f}%")
+    k3.metric("Tiêu cực", f"{negative:.1f}%")
+    k4.metric("Trung lập", f"{neutral:.1f}%")
+
+    st.divider()
+
+    # HÀNG 1
+    c1, c2, c3 = st.columns(3)
+
+    with c1:
+        show_chart(
+            "Cơ cấu cảm xúc khách hàng",
+            chart_sentiment(df),
+            "Chưa có dữ liệu cảm xúc."
+        )
+
+    with c2:
+        show_chart(
+            "Top 8 chủ đề có nhiều đánh giá nhất",
+            chart_top_topics(df),
+            "Chưa có dữ liệu chủ đề."
+        )
+
+    with c3:
+        show_chart(
+            "Chủ đề có tỷ lệ tiêu cực cao",
+            chart_negative_topics(df),
+            "Không có chủ đề đạt ngưỡng lọc."
+        )
+
+    st.divider()
+
+    # HÀNG 2
+    c4, c5, c6 = st.columns(3)
+
+    with c4:
+        show_chart(
+            "Điểm mạnh nổi bật",
+            chart_positive_topics(df),
+            "Không có chủ đề đạt ngưỡng lọc."
+        )
+
+    with c5:
+        show_chart(
+            "Cơ cấu cảm xúc trong từng chủ đề",
+            chart_topic_sentiment(df),
+            "Chưa có dữ liệu Topic × Sentiment."
+        )
+
+    with c6:
+        show_chart(
+            "Thương hiệu có tỷ lệ tiêu cực cao",
+            chart_negative_brands(df),
+            "Chưa có dữ liệu thương hiệu."
+        )
