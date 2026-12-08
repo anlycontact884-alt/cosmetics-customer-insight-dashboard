@@ -1,0 +1,47 @@
+================================================================================
+FINAL CONSISTENCY CHECK - RANDOM SEED 2026
+KIỂM ĐỊNH TÍNH NHẤT QUÁN CUỐI CÙNG
+================================================================================
+
+[A] THÔNG TIN MÔ HÌNH
+--------------------------------------------------------------------------------
+Random Seed: 2026
+BERTopic Configuration: 40
+
+[B] KIỂM TRA SỐ LƯỢNG DỮ LIỆU
+--------------------------------------------------------------------------------
+Tổng số đánh giá (model_df): 18,534
+Số đánh giá được phân chủ đề: 18,534
+Số đánh giá Customer Insights: 12,637
+Số lượng Outlier (Topic -1): 5,897
+Tỷ lệ Outlier: 31.82%
+Số chủ đề ý nghĩa: 39
+
+[C] KIỂM TRA CUSTOMER INSIGHTS
+--------------------------------------------------------------------------------
+Số dòng Customer Insights: 39
+Số dòng Topic Sentiment Summary: 39
+
+[D] KIỂM TRA LIÊN KẾT PRODUCT - BRAND - CATEGORY
+--------------------------------------------------------------------------------
+Key_Product:
+  Có dữ liệu: 0
+  Thiếu dữ liệu: 39
+  Tỷ lệ liên kết: 0.00%
+Key_Brand:
+  Có dữ liệu: 8
+  Thiếu dữ liệu: 31
+  Tỷ lệ liên kết: 20.51%
+Key_Category:
+  Có dữ liệu: 16
+  Thiếu dữ liệu: 23
+  Tỷ lệ liên kết: 41.03%
+
+[E] KẾT QUẢ KIỂM ĐỊNH
+--------------------------------------------------------------------------------
+
+Tổng số cảnh báo: 3
+⚠ WARNING: Key_Product không có dữ liệu liên kết.
+⚠ WARNING: Key_Brand còn thiếu 31 bản ghi.
+⚠ WARNING: Key_Category còn thiếu 23 bản ghi.
+PASSED WITH WARNINGS: Các kiểm tra cấu trúc đạt yêu cầu, nhưng còn dữ liệu liên kết cần rà soát.
